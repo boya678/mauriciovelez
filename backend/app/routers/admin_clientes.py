@@ -159,7 +159,7 @@ def create_cliente(
     # Solo tipo_cliente == 1 (cliente) recibe números asignados automáticamente
     free_number = None
     free_valid_until = None
-    if payload.tipo_cliente == 1:
+    if payload.tipo_cliente == 1 and not payload.vip:
         nueva_free = assign_number(db, nuevo.id, "free")
         free_number = nueva_free.number
         free_valid_until = nueva_free.valid_until

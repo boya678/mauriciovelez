@@ -33,7 +33,9 @@ from app.models.suscripcion import Suscripcion
 from app.models.transaccion_procesada import TransaccionProcesada
 from app.services.notification_queue import push
 from app.services.numbers import (
+    _get_ciclo_param,
     assign_number,
+    calc_valid_until,
     notificar_codigo_asignado,
     notificar_nuevo_numero_free,
     notificar_nuevo_numero_vip,
@@ -252,6 +254,14 @@ def _procesar_loterias(fecha: date | None = None) -> None:
             .all()
         )
 
+        # vip/free: la vigencia sale de los parámetros centrales (valid_until es el primer día del ciclo siguiente,
+        # no un día válido). Relampago conserva su valid_until propio.
+        ciclos = {tipo: _get_ciclo_param(db, tipo) for tipo in ("vip", "free")}
+        historicos = [
+            h for h in historicos
+            if h.type not in ciclos or hoy_col < calc_valid_until(*ciclos[h.type], h.date)
+        ]
+
         nuevos_aciertos = 0
         for h in historicos:
             for resultado in resultados_map.values():
@@ -309,7 +319,8 @@ def _procesar_loterias(fecha: date | None = None) -> None:
                                     cliente_h.nombre, cliente_h.celular,
                                     resultado.loteria, resultado.resultado, tipo,
                                 )
-                            elif cliente_h.vip:
+                            # Un n\u00famero VIP vigente se avisa como VIP aunque el cliente ya no lo sea.
+                            elif cliente_h.vip or h.type == "vip":
                                 if celular_wp:
                                     _notificar_ganador_vip(
                                         celular=celular_wp,
@@ -438,7 +449,7 @@ def _desactivar_vip_vencidos() -> None:
 def _reasignar_numeros_vencidos() -> None:
     """
     Recorre todos los clientes habilitados y reasigna números vencidos:
-    - Número free: a todos (si no tiene o venció).
+    - Número free: solo a clientes que no son VIP (si no tiene o venció).
     - Número vip: solo a clientes vip (si no tiene o venció).
     """
     print("[CRON numeros] Inicio")
@@ -456,21 +467,21 @@ def _reasignar_numeros_vencidos() -> None:
 
         for c in clientes:
             try:
-                # ── Número free ───────────────────────────────────
-                free_row = db.execute(
-                    _select(NumberUser).where(
-                        NumberUser.id_user == c.id,
-                        NumberUser.type == "free",
-                    )
-                ).scalar_one_or_none()
+                if not c.vip:
+                    free_row = db.execute(
+                        _select(NumberUser).where(
+                            NumberUser.id_user == c.id,
+                            NumberUser.type == "free",
+                        )
+                    ).scalar_one_or_none()
 
-                if free_row is None or free_row.valid_until < today:
-                    nueva_free = assign_number(db, c.id, "free")
-                    db.commit()  # Persistir ANTES de notificar para evitar inconsistencias
-                    asignados += 1
-                    if c.celular:
-                        celular_wp = f"{c.codigo_pais or '57'}{c.celular}"
-                        notificar_nuevo_numero_free(celular_wp, nueva_free.number, nueva_free.valid_until)
+                    if free_row is None or free_row.valid_until < today:
+                        nueva_free = assign_number(db, c.id, "free")
+                        db.commit()
+                        asignados += 1
+                        if c.celular:
+                            celular_wp = f"{c.codigo_pais or '57'}{c.celular}"
+                            notificar_nuevo_numero_free(celular_wp, nueva_free.number, nueva_free.valid_until)
 
                 # ── Número vip (solo si el cliente es VIP) ────────
                 if c.vip:
@@ -623,7 +634,7 @@ def _is_valid_local_phone(phone: str | None) -> bool:
 
 def _analizar_imagen_con_ia(base64_img: str, mime_type: str) -> dict:
     """Wrapper local — delega al servicio compartido."""
-    return analizar_imagen_con_ia(base64_img, mime_type)
+    return analizar_imagen_con_ia(base64_img, mime_type, origen="cron_pagos")
 
 
 def _crear_cliente_vip(db, celular_local: str, celular_wp: str) -> Cliente:
@@ -647,7 +658,6 @@ def _crear_cliente_vip(db, celular_local: str, celular_wp: str) -> Cliente:
     db.add(nuevo)
     db.flush()
 
-    free = assign_number(db, nuevo.id, "free")
     from dateutil.relativedelta import relativedelta
     now = datetime.now(timezone.utc)
     db.add(Suscripcion(
@@ -661,7 +671,6 @@ def _crear_cliente_vip(db, celular_local: str, celular_wp: str) -> Cliente:
     db.flush()
     db.commit()
 
-    notificar_nuevo_numero_free(celular_wp, free.number, free.valid_until)
     notificar_nuevo_numero_vip(celular_wp, vip_num.number, vip_num.valid_until)
     notificar_codigo_asignado(celular_wp, 1, codigo_vip)
     publish_event("nuevo_cliente", {"nombre": nuevo.nombre})

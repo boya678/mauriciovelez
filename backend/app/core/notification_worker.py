@@ -240,6 +240,16 @@ def _dispatch(type: str, celular: str, params: dict) -> None:
         ])
         _log_chat(numero_dest, f"[Notificación WhatsApp] Boletas retiradas: {numeros}", msg_id)
 
+    elif type == "vip_masivo_gratis":
+        if not settings.WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO:
+            logger.warning("WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO no configurado")
+            return
+        dias = str(params["dias"])
+        msg_id = _send_template(numero_dest, settings.WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO, [
+            {"type": "body", "parameters": [{"type": "text", "text": dias}]},
+        ])
+        _log_chat(numero_dest, f"[Notificación WhatsApp] Suscripción VIP gratuita por {dias} días", msg_id)
+
     elif type == "notificar_conferencia":
         if not settings.WHATSAPP_NOTIFICAR_CONFERENCIA:
             logger.warning("WHATSAPP_NOTIFICAR_CONFERENCIA no configurado")

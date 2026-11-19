@@ -29,12 +29,14 @@ def _get_redis() -> redis.Redis:
     return _redis
 
 
-def push(type: str, celular: str, params: dict[str, Any]) -> None:
+def push(type: str, celular: str, params: dict[str, Any]) -> bool:
     """Encola una notificación WhatsApp. Serializa dates a string ISO."""
     payload: dict[str, Any] = {"type": type, "celular": celular, "params": {}}
     for k, v in params.items():
         payload["params"][k] = v.isoformat() if isinstance(v, date) else v
     try:
         _get_redis().rpush(QUEUE_KEY, json.dumps(payload))
+        return True
     except Exception:
         logger.exception("Error al encolar notificación type=%s celular=%s", type, celular)
+        return False

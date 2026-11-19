@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,6 +20,7 @@ class Suscripcion(Base):
     inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     fin: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     activa: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    origen: Mapped[str] = mapped_column(String(24), nullable=False, default="normal", server_default=text("'normal'"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

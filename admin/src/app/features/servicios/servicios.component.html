@@ -309,6 +309,80 @@
   <section class="card">
     <div class="card-head">
       <div>
+        <h2>Suscripción VIP masiva</h2>
+        <p>Otorga una suscripción VIP gratuita por los días indicados. No registra pagos ni suma ingresos. Los VIP con suscripción activa se omiten y no reciben notificación.</p>
+      </div>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label>Días VIP por defecto</label>
+        <input type="number" min="1" max="365" step="1" [(ngModel)]="diasVipMasivo" />
+        <small>Se guarda como predeterminado y se copia al lote al cargar el Excel.</small>
+      </div>
+      <div class="field">
+        <label>Excel de celulares (.xlsx)</label>
+        <input type="file" accept=".xlsx" [disabled]="cargandoVipMasivo() || loteVipMasivo()?.estado === 'procesando'" (change)="onExcelVipMasivo($event)" />
+        <small>
+          @if (cargandoVipMasivo()) { Leyendo Excel... }
+          @else { Primera hoja, primera columna, con cabecera. Los celulares pueden llevar 57. Máx. 5 MB. }
+        </small>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn-primary" [disabled]="savingVipMasivo()" (click)="guardarDiasVipMasivo()">
+        @if (savingVipMasivo()) { Guardando... } @else { Guardar días por defecto }
+      </button>
+    </div>
+
+    @if (loteVipMasivo(); as loteVip) {
+      <div class="lote-re">
+        <h3>Lote #{{ loteVip.id }} — {{ loteVip.archivo }} · {{ loteVip.dias }} días VIP</h3>
+        <p>
+          {{ loteVip.total_filas }} filas: <strong>{{ loteVip.validas }}</strong> celulares válidos,
+          {{ loteVip.invalidas }} inválidos, {{ loteVip.duplicadas }} repetidos en el archivo.
+        </p>
+
+        @if (loteVip.invalidas_detalle.length) {
+          <details>
+            <summary>Ver filas inválidas</summary>
+            <ul>
+              @for (f of loteVip.invalidas_detalle; track f.fila) { <li>Fila {{ f.fila }}: {{ f.valor }}</li> }
+            </ul>
+            @if (loteVip.invalidas > loteVip.invalidas_detalle.length) { <small>Se muestran las primeras {{ loteVip.invalidas_detalle.length }}.</small> }
+          </details>
+        }
+
+        @if (loteVip.estado === 'cargado') {
+          <div class="actions">
+            <button class="btn-primary" [disabled]="procesandoVipMasivo()" (click)="procesarVipMasivo()">
+              @if (procesandoVipMasivo()) { Iniciando... } @else { Otorgar VIP y notificar }
+            </button>
+          </div>
+        } @else {
+          <p>
+            @if (loteVip.estado === 'procesando') { <strong>Procesando...</strong> } @else { <strong>Proceso finalizado.</strong> }
+            {{ loteVip.creados }} creados · {{ loteVip.activados }} activados ·
+            {{ loteVip.omitidos_vip_activo }} VIP activos omitidos · {{ loteVip.errores }} errores.
+          </p>
+          @if (loteVip.estado === 'procesando') {
+            <progress [value]="loteVip.creados + loteVip.activados + loteVip.omitidos_vip_activo + loteVip.errores" [max]="loteVip.validas"></progress>
+          }
+        }
+      </div>
+    }
+
+    <div class="actions">
+      <button class="btn-primary" [disabled]="exportandoVipMasivo()" (click)="descargarReporteVipMasivo()">
+        @if (exportandoVipMasivo()) { Descargando... } @else { Descargar beneficiarios, renovaciones y aciertos }
+      </button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
         <h2>Rifa enumerada</h2>
         <p>Se sube un Excel con celulares y a cada uno se le envía por WhatsApp un aviso con el botón SOLICITAR BOLETAS. Cuando lo presiona, recibe sus boletas con número (0000–9999, en desorden). Al pagar este monto, las boletas de ese celular quedan pagadas. No crea clientes.</p>
       </div>

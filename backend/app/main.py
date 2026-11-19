@@ -27,8 +27,10 @@ from app.routers import admin_comprobantes
 from app.routers import admin_servicios
 from app.routers import admin_tabla_numerologica
 from app.routers import admin_rifa_enumerada
+from app.routers import admin_vip_masivo
 from app.services import rifa_enumerada
 from app.services import rifa_enumerada_solicitudes
+from app.services import vip_masivo
 from app.core import scheduler
 from app.core import notification_worker
 
@@ -40,6 +42,7 @@ async def lifespan(app: FastAPI):
     rifa_enumerada.reanudar_lotes()
     rifa_enumerada_solicitudes.start()
     rifa_enumerada_solicitudes.reanudar_entregas()
+    vip_masivo.reanudar_lotes()
     yield
     scheduler.stop()
     notification_worker.stop()
@@ -82,6 +85,7 @@ app.include_router(admin_servicios.router)
 app.include_router(admin_tabla_numerologica.router)
 app.include_router(admin_tabla_numerologica.public_router)
 app.include_router(admin_rifa_enumerada.router)
+app.include_router(admin_vip_masivo.router)
 
 
 @app.get("/health")

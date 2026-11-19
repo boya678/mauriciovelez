@@ -42,6 +42,26 @@ export interface RifaEnumeradaBoletasCelular {
   boletas: RifaEnumeradaBoleta[];
 }
 
+export interface VipMasivoConfig {
+  dias: number;
+}
+
+export interface VipMasivoLote {
+  id: number;
+  archivo: string;
+  estado: 'cargado' | 'procesando' | 'finalizado';
+  dias: number;
+  total_filas: number;
+  validas: number;
+  invalidas: number;
+  duplicadas: number;
+  creados: number;
+  activados: number;
+  omitidos_vip_activo: number;
+  errores: number;
+  invalidas_detalle: { fila: number; valor: string }[];
+}
+
 export interface RifaEnumeradaLote {
   id: number;
   estado: 'cargado' | 'enviando' | 'finalizado';
@@ -187,6 +207,36 @@ export class ServiciosAdminService {
     if (fechaInicio) params = params.set('fecha_inicio', fechaInicio);
     if (fechaFin) params = params.set('fecha_fin', fechaFin);
     return this.http.get(`${this.base}/rifa-enumerada/exportar`, { params, responseType: 'blob' });
+  }
+
+  getVipMasivoConfig() {
+    return this.http.get<VipMasivoConfig>(`${this.base}/vip-masivo/config`);
+  }
+
+  updateVipMasivoConfig(dias: number) {
+    return this.http.put<VipMasivoConfig>(`${this.base}/vip-masivo/config`, { dias });
+  }
+
+  cargarExcelVipMasivo(archivo: File, dias: number) {
+    const form = new FormData();
+    form.append('archivo', archivo);
+    return this.http.post<VipMasivoLote>(`${this.base}/vip-masivo/lote?dias=${dias}`, form);
+  }
+
+  getUltimoLoteVipMasivo() {
+    return this.http.get<VipMasivoLote | null>(`${this.base}/vip-masivo/lote/ultimo`);
+  }
+
+  getLoteVipMasivo(id: number) {
+    return this.http.get<VipMasivoLote>(`${this.base}/vip-masivo/lote/${id}`);
+  }
+
+  procesarLoteVipMasivo(id: number) {
+    return this.http.post<VipMasivoLote>(`${this.base}/vip-masivo/lote/${id}/procesar`, {});
+  }
+
+  exportarVipMasivo() {
+    return this.http.get(`${this.base}/vip-masivo/exportar`, { responseType: 'blob' });
   }
 
   getRelampagoPersonalizado() {

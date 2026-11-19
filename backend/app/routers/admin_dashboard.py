@@ -6,11 +6,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.admin_security import get_current_platform_user
 from app.database import get_db
 from app.models.cliente import Cliente
+from app.models.ia_token_uso import IaTokenUso
 from app.models.loteria_resultado import LoteriaResultado
 from app.models.numero_acierto import NumeroAcierto
 from app.models.numbers_historic import NumberHistoric
@@ -61,6 +63,11 @@ class DashboardStats(BaseModel):
     pct_3digitos_diferentes: float
     total_resultados_mes: int
     resultados_3dif: int
+    # ── Consumo de IA del mes (análisis de comprobantes) ────────────────────────────────
+    ia_llamadas: int
+    ia_tokens_in: int
+    ia_tokens_out: int
+    ia_tokens_total: int
 
 
 @router.get("", response_model=DashboardStats)
@@ -234,6 +241,19 @@ def get_dashboard(
             if rid in resultados
         ]
 
+    # ── Consumo de IA del mes ──────────────────────────────────────────────────────────────────
+    dia_col = func.date(func.timezone("America/Bogota", IaTokenUso.created_at))
+    ia_llamadas, ia_in, ia_out, ia_total = (
+        db.query(
+            func.count(IaTokenUso.id),
+            func.coalesce(func.sum(IaTokenUso.tokens_in), 0),
+            func.coalesce(func.sum(IaTokenUso.tokens_out), 0),
+            func.coalesce(func.sum(IaTokenUso.tokens_total), 0),
+        )
+        .filter(dia_col >= first_day, dia_col <= last_day)
+        .one()
+    )
+
     return DashboardStats(
         mes=mes_str,
         total_clientes=total_clientes,
@@ -262,4 +282,8 @@ def get_dashboard(
         pct_3digitos_diferentes=pct_3digitos_diferentes,
         total_resultados_mes=total_res,
         resultados_3dif=todos_diferentes,
+        ia_llamadas=int(ia_llamadas),
+        ia_tokens_in=int(ia_in),
+        ia_tokens_out=int(ia_out),
+        ia_tokens_total=int(ia_total),
     )

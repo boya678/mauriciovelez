@@ -124,6 +124,40 @@
 
     <!-- ── Ganadores por tipo de número ──────────────────────────────── -->
     <div class="section">
+      <h2 class="section-title">Consumo de IA (análisis de comprobantes)</h2>
+      <div class="kpi-grid">
+
+        <div class="kpi-card">
+          <div class="kpi-icon"><span class="material-icons-round">smart_toy</span></div>
+          <div class="kpi-value">{{ stats!.ia_llamadas | number }}</div>
+          <div class="kpi-label">Llamadas a la IA</div>
+        </div>
+
+        <div class="kpi-card accent-blue">
+          <div class="kpi-icon"><span class="material-icons-round">login</span></div>
+          <div class="kpi-value">{{ stats!.ia_tokens_in | number }}</div>
+          <div class="kpi-label">Tokens de entrada</div>
+        </div>
+
+        <div class="kpi-card accent-green">
+          <div class="kpi-icon"><span class="material-icons-round">logout</span></div>
+          <div class="kpi-value">{{ stats!.ia_tokens_out | number }}</div>
+          <div class="kpi-label">Tokens de salida</div>
+        </div>
+
+        <div class="kpi-card accent-gold">
+          <div class="kpi-icon"><span class="material-icons-round">toll</span></div>
+          <div class="kpi-value">{{ stats!.ia_tokens_total | number }}</div>
+          <div class="kpi-label">Tokens totales</div>
+          @if (stats!.ia_llamadas > 0) {
+            <div class="kpi-pct">{{ stats!.ia_tokens_total / stats!.ia_llamadas | number:'1.0-0' }} por llamada</div>
+          }
+        </div>
+
+      </div>
+    </div>
+
+    <div class="section">
       <h2 class="section-title">Ganadores por tipo de número</h2>
       <div class="kpi-grid">
 

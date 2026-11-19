@@ -721,7 +721,7 @@ def _finalizar_comprobante(
         from app.models.cuenta_vip import acumular_cuenta_vip
         from app.services.numbers import (
             assign_number, notificar_codigo_asignado,
-            notificar_nuevo_numero_free, notificar_nuevo_numero_vip,
+            notificar_nuevo_numero_vip,
         )
         _seq = db.execute(text("SELECT nextval('seq_vip_codigo')")).scalar()
         codigo_vip = f"{_seq:05d}"
@@ -741,7 +741,6 @@ def _finalizar_comprobante(
         )
         db.add(nuevo)
         db.flush()
-        free = assign_number(db, nuevo.id, "free")
         db.add(Suscripcion(cliente_id=nuevo.id, inicio=now,
                            fin=now + relativedelta(months=1), activa=True))
         acumular_cuenta_vip(db)
@@ -749,7 +748,6 @@ def _finalizar_comprobante(
         db.flush()
         db.commit()
         _marcar_procesada(db, id)
-        notificar_nuevo_numero_free(celular_wp, free.number, free.valid_until)
         notificar_nuevo_numero_vip(celular_wp, vip_num.number, vip_num.valid_until)
         notificar_codigo_asignado(celular_wp, 1, codigo_vip)
         from app.core.live_events import publish_event
@@ -818,7 +816,7 @@ def reprocesar_con_ia(
 
     # ── 3. Llamar a la IA ─────────────────────────────────────────────────────
     try:
-        resultado_ia = analizar_imagen_con_ia(base64_img, mime_type)
+        resultado_ia = analizar_imagen_con_ia(base64_img, mime_type, origen="reprocesar_manual")
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Error al llamar a la IA: {exc}")
 
@@ -1242,7 +1240,7 @@ def renovar_desde_transaccion(
     from app.models.suscripcion import Suscripcion
     from app.services.numbers import (
         assign_number, notificar_codigo_asignado,
-        notificar_nuevo_numero_free, notificar_nuevo_numero_vip,
+        notificar_nuevo_numero_vip,
     )
     _seq = db.execute(text("SELECT nextval('seq_vip_codigo')")).scalar()
     codigo_vip = f"{_seq:05d}"
@@ -1261,13 +1259,11 @@ def renovar_desde_transaccion(
     )
     db.add(nuevo)
     db.flush()
-    free = assign_number(db, nuevo.id, "free")
     db.add(Suscripcion(cliente_id=nuevo.id, inicio=now, fin=now + relativedelta(months=1), activa=True))
     acumular_cuenta_vip(db)
     vip_num = assign_number(db, nuevo.id, "vip")
     db.flush()
     db.commit()
-    notificar_nuevo_numero_free(celular_wp, free.number, free.valid_until)
     notificar_nuevo_numero_vip(celular_wp, vip_num.number, vip_num.valid_until)
     notificar_codigo_asignado(celular_wp, 1, codigo_vip)
     from app.core.live_events import publish_event

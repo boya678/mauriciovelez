@@ -90,14 +90,8 @@ def renovar_cliente(
             celular_wp = f"{cliente.codigo_pais or '57'}{cliente.celular}"
             notificar_codigo_asignado(celular_wp, cliente.tipo_cliente, cliente.codigo_vip)
 
-    # 4. Asignar números free/vip si no tiene vigentes
+    # 4. Un cliente VIP recibe solo número VIP; el número free se asigna al dejar de ser VIP.
     today = datetime.now(ZoneInfo("America/Bogota")).date()
-
-    free_row = db.execute(
-        select(NumberUser).where(NumberUser.id_user == cliente.id, NumberUser.type == "free")
-    ).scalar_one_or_none()
-    if free_row is None or free_row.valid_until < today:
-        assign_number(db, cliente.id, "free")
 
     vip_row = db.execute(
         select(NumberUser).where(NumberUser.id_user == cliente.id, NumberUser.type == "vip")

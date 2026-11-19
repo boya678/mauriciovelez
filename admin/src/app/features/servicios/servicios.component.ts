@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 
-import { ConferenciaConfig, ConferenciaVipConfig, NumeroRelampagoConfig, RelampagoPersonalizadoConfig, RifaEnumeradaBoleta, RifaEnumeradaConfig, RifaEnumeradaLote, ServiciosAdminService, TablaNumerologicaConfig, VipConfig } from '../../core/services/servicios-admin.service';
+import { ConferenciaConfig, ConferenciaVipConfig, NumeroRelampagoConfig, RelampagoPersonalizadoConfig, RifaEnumeradaBoleta, RifaEnumeradaConfig, RifaEnumeradaLote, ServiciosAdminService, TablaNumerologicaConfig, VipConfig, VipMasivoLote } from '../../core/services/servicios-admin.service';
 
 @Component({
   selector: 'app-servicios',
@@ -33,6 +33,13 @@ export class ServiciosComponent implements OnInit, OnDestroy {
   reDesde = '';
   reHasta = '';
   private pollRe: ReturnType<typeof setInterval> | null = null;
+  diasVipMasivo = 15;
+  savingVipMasivo = signal(false);
+  cargandoVipMasivo = signal(false);
+  procesandoVipMasivo = signal(false);
+  exportandoVipMasivo = signal(false);
+  loteVipMasivo = signal<VipMasivoLote | null>(null);
+  private pollVipMasivo: ReturnType<typeof setInterval> | null = null;
   savingRelampago = signal(false);
   savingConferencia = signal(false);
   savingConferenciaVip = signal(false);
@@ -100,10 +107,12 @@ export class ServiciosComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.cargar();
+    this.cargarVipMasivo();
   }
 
   ngOnDestroy(): void {
     this.detenerPollRe();
+    this.detenerPollVipMasivo();
     if (this.timerRetiro) clearTimeout(this.timerRetiro);
   }
 
@@ -180,6 +189,118 @@ export class ServiciosComponent implements OnInit, OnDestroy {
     this.svc.getUltimoLoteRifaEnumerada().subscribe({
       next: (lote) => this.setLoteRe(lote),
       error: () => this.setLoteRe(null),
+    });
+  }
+
+  cargarVipMasivo() {
+    this.svc.getVipMasivoConfig().subscribe({
+      next: (cfg) => (this.diasVipMasivo = cfg.dias),
+      error: () => this.error.set('No fue posible cargar los días por defecto de VIP masivo.'),
+    });
+    this.svc.getUltimoLoteVipMasivo().subscribe({
+      next: (lote) => this.setLoteVipMasivo(lote),
+      error: () => this.setLoteVipMasivo(null),
+    });
+  }
+
+  private setLoteVipMasivo(lote: VipMasivoLote | null) {
+    this.loteVipMasivo.set(lote);
+    if (lote?.estado === 'procesando') this.iniciarPollVipMasivo();
+    else this.detenerPollVipMasivo();
+  }
+
+  private iniciarPollVipMasivo() {
+    if (this.pollVipMasivo) return;
+    this.pollVipMasivo = setInterval(() => {
+      const lote = this.loteVipMasivo();
+      if (!lote) return this.detenerPollVipMasivo();
+      this.svc.getLoteVipMasivo(lote.id).subscribe({ next: (actualizado) => this.setLoteVipMasivo(actualizado) });
+    }, 3000);
+  }
+
+  private detenerPollVipMasivo() {
+    if (this.pollVipMasivo) clearInterval(this.pollVipMasivo);
+    this.pollVipMasivo = null;
+  }
+
+  guardarDiasVipMasivo() {
+    const dias = Math.min(365, Math.max(1, Math.floor(Number(this.diasVipMasivo || 15))));
+    this.savingVipMasivo.set(true);
+    this.svc.updateVipMasivoConfig(dias).subscribe({
+      next: (cfg) => {
+        this.diasVipMasivo = cfg.dias;
+        this.savingVipMasivo.set(false);
+        this.ok.set('Días por defecto guardados.');
+        this.error.set('');
+      },
+      error: (err) => {
+        this.savingVipMasivo.set(false);
+        this.error.set(err?.error?.detail || 'No fue posible guardar los días.');
+      },
+    });
+  }
+
+  onExcelVipMasivo(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const archivo = input.files?.[0];
+    if (!archivo) return;
+    if (!archivo.name.toLowerCase().endsWith('.xlsx')) {
+      this.error.set('El archivo debe ser Excel .xlsx.');
+      input.value = '';
+      return;
+    }
+    const dias = Math.min(365, Math.max(1, Math.floor(Number(this.diasVipMasivo || 15))));
+    this.cargandoVipMasivo.set(true);
+    this.error.set('');
+    this.ok.set('');
+    this.svc.cargarExcelVipMasivo(archivo, dias).subscribe({
+      next: (lote) => {
+        this.setLoteVipMasivo(lote);
+        this.cargandoVipMasivo.set(false);
+        input.value = '';
+      },
+      error: (err) => {
+        this.cargandoVipMasivo.set(false);
+        input.value = '';
+        this.error.set(err?.error?.detail || 'No fue posible leer el Excel.');
+      },
+    });
+  }
+
+  procesarVipMasivo() {
+    const lote = this.loteVipMasivo();
+    if (!lote || lote.estado !== 'cargado') return;
+    if (!confirm(`Se procesarán ${lote.validas} celulares. Los VIP con suscripción activa se omiten sin aviso; a los demás se les otorgarán ${lote.dias} días VIP y recibirán notificaciones. No se registran pagos. ¿Continuar?`)) return;
+    this.procesandoVipMasivo.set(true);
+    this.error.set('');
+    this.svc.procesarLoteVipMasivo(lote.id).subscribe({
+      next: (actualizado) => {
+        this.setLoteVipMasivo(actualizado);
+        this.procesandoVipMasivo.set(false);
+      },
+      error: (err) => {
+        this.procesandoVipMasivo.set(false);
+        this.error.set(err?.error?.detail || 'No fue posible iniciar el lote.');
+      },
+    });
+  }
+
+  descargarReporteVipMasivo() {
+    this.exportandoVipMasivo.set(true);
+    this.svc.exportarVipMasivo().subscribe({
+      next: (blob: Blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'suscripciones_vip_masivas.xlsx';
+        a.click();
+        URL.revokeObjectURL(url);
+        this.exportandoVipMasivo.set(false);
+      },
+      error: () => {
+        this.exportandoVipMasivo.set(false);
+        this.error.set('No fue posible descargar el informe VIP masivo.');
+      },
     });
   }
 

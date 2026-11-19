@@ -19,6 +19,11 @@ class VipConfig:
 
 
 @dataclass(frozen=True)
+class VipMasivoConfig:
+    dias: int
+
+
+@dataclass(frozen=True)
 class RelampagoPersonalizadoConfig:
     activo: bool
     valor: int
@@ -62,6 +67,7 @@ KEY_NUMERO = "servicio_numero_relampago_numero"
 
 KEY_VIP_ACTIVO = "servicio_vip_activo"
 KEY_VIP_VALOR = "servicio_vip_valor"
+KEY_VIP_MASIVO_DIAS = "servicio_vip_masivo_dias"
 
 KEY_RP_ACTIVO = "servicio_relampago_personalizado_activo"
 KEY_RP_VALOR = "servicio_relampago_personalizado_valor"
@@ -160,6 +166,27 @@ def set_vip_config(db: Session, activo: bool, valor: int) -> VipConfig:
 
     db.flush()
     return VipConfig(activo=activo, valor=max(0, int(valor)))
+
+
+def get_vip_masivo_dias(db: Session) -> int:
+    p = db.get(Parametro, KEY_VIP_MASIVO_DIAS)
+    return min(365, max(1, _parse_int(p.valor if p else None, default=15)))
+
+
+def set_vip_masivo_dias(db: Session, dias: int) -> int:
+    dias = min(365, max(1, int(dias)))
+    p = db.get(Parametro, KEY_VIP_MASIVO_DIAS)
+    if p:
+        p.valor = str(dias)
+        p.descripcion = "Días VIP por defecto para suscripción VIP masiva gratuita"
+    else:
+        db.add(Parametro(
+            clave=KEY_VIP_MASIVO_DIAS,
+            valor=str(dias),
+            descripcion="Días VIP por defecto para suscripción VIP masiva gratuita",
+        ))
+    db.flush()
+    return dias
 
 
 def get_relampago_personalizado_config(db: Session) -> RelampagoPersonalizadoConfig:

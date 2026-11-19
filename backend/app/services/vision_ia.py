@@ -4,7 +4,7 @@ import json
 from app.core.config import settings
 
 
-def analizar_imagen_con_ia(base64_img: str, mime_type: str) -> dict:
+def analizar_imagen_con_ia(base64_img: str, mime_type: str, origen: str = "desconocido") -> dict:
     """
     Llama a Azure OpenAI Vision y retorna:
         {"es_comprobante": bool, "comprobante_num": str|None, "monto": float|None,
@@ -81,6 +81,10 @@ def analizar_imagen_con_ia(base64_img: str, mime_type: str) -> dict:
         max_completion_tokens=1024,
         **extra,
     )
+
+    from app.services.ia_tokens import registrar_uso
+
+    registrar_uso(response, origen)  # la llamada ya costó tokens aunque el JSON no sea válido
 
     raw = response.choices[0].message.content.strip()
     resultado = json.loads(raw)

@@ -40,6 +40,10 @@ export interface DashboardStats {
   pct_3digitos_diferentes: number;
   total_resultados_mes: number;
   resultados_3dif: number;
+  ia_llamadas: number;
+  ia_tokens_in: number;
+  ia_tokens_out: number;
+  ia_tokens_total: number;
 }
 
 @Injectable({ providedIn: 'root' })
