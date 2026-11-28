@@ -2,7 +2,12 @@
   <!-- ── Encabezado ─────────────────────────────────────────────────── -->
   <div class="page-header">
     <h2 class="page-title">Eventos</h2>
-    <button class="btn btn-primary" (click)="openNew()">+ Nuevo Evento</button>
+    <div>
+      <button class="btn btn-outline" [disabled]="exportandoBoletas()" (click)="descargarBoletas()">
+        {{ exportandoBoletas() ? 'Generando…' : 'Descargar boletas' }}
+      </button>
+      <button class="btn btn-primary" (click)="openNew()">+ Nuevo Evento</button>
+    </div>
   </div>
 
   @if (loading()) {
@@ -21,6 +26,7 @@
         <div class="rifa-card__header">
           <span class="rifa-titulo">{{ rifa.titulo }}</span>
           <span class="badge" [class.badge--activa]="rifa.estado === 'activa'"
+                              [class.badge--inactiva]="rifa.estado === 'inactiva'"
                               [class.badge--finalizada]="rifa.estado === 'finalizada'">
             {{ rifa.estado }}
           </span>
@@ -64,7 +70,11 @@
           @if (rifa.estado === 'activa') {
             <button class="btn btn-sm btn-outline" (click)="openEdit(rifa)">Editar</button>
             <button class="btn btn-sm btn-outline" (click)="openGanador(rifa)">Registrar Ganador</button>
+            <button class="btn btn-sm btn-ghost" (click)="inactivar(rifa)">Inactivar</button>
             <button class="btn btn-sm btn-ghost" (click)="finalizar(rifa)">Finalizar</button>
+          }
+          @if (rifa.estado === 'inactiva') {
+            <button class="btn btn-sm btn-outline" (click)="activar(rifa)">Activar</button>
           }
           <button class="btn btn-sm btn-outline"
                   [class.active]="rifaSeleccionada?.id === rifa.id"

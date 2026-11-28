@@ -26,6 +26,7 @@ from app.services.chat_phone_resolver import resolve_real_phone_for_message, res
 from app.services.notification_queue import push as _push_notif
 from app.services.servicios_config import get_conferencia_config, get_conferencia_vip_config, get_numero_relampago_config, get_relampago_personalizado_config, get_rifa_enumerada_config, get_tabla_numerologica_config, get_vip_config
 from app.services.rifa_enumerada import boletas_por_pagar, marcar_boletas_pagadas, notificar_pago, subir_comprobante
+from app.services.comprobante_avisos import avisar_no_valido, avisar_procesado
 from app.services.relampago_personalizado import asignar_relampago_personalizado, notificar_relampago_personalizado
 from app.services.tabla_numerologica import notificar_tabla_numerologica, registrar_entrega as registrar_entrega_tabla_numerologica
 from app.services.suscripciones import renovar_cliente
@@ -411,7 +412,26 @@ class ReprocesarOut(BaseModel):
     detalle: Optional[str] = None
 
 
-def _finalizar_comprobante(
+_CLAVE_NO_VALIDO = {
+    "no_es_comprobante": "no_es_comprobante",
+    "destino_invalido": "destino_invalido",
+    "monto_incorrecto": "monto_incorrecto",
+    "sin_numero": "sin_numero",
+    "ya_procesado": "ya_procesado",
+    "rifa_sin_boletas": "sin_boletas",
+}
+
+
+def _finalizar_comprobante(*args, avisar_no_valido_cliente: bool = True, **kwargs) -> "ReprocesarOut":
+    """Procesa el comprobante y, si no fue válido, avisa al cliente la razón (una sola vez)."""
+    resultado = _finalizar_comprobante_core(*args, **kwargs)
+    clave = _CLAVE_NO_VALIDO.get(resultado.accion)
+    if clave and avisar_no_valido_cliente:
+        avisar_no_valido(kwargs["id"], kwargs["celular_wp"], clave)
+    return resultado
+
+
+def _finalizar_comprobante_core(
     db: Session,
     id: uuid.UUID,
     user,
@@ -589,6 +609,7 @@ def _finalizar_comprobante(
     if is_conferencia_vip:
         db.commit()
         _marcar_procesada(db, id)
+        avisar_procesado(id, celular_wp, "Conferencia VIP")
         if conferencia_vip_cfg.link_youtube and settings.WHATSAPP_NOTIFICAR_CONFERENCIA:
             _push_notif(
                 "notificar_conferencia",
@@ -609,6 +630,7 @@ def _finalizar_comprobante(
     if is_conferencia:
         db.commit()
         _marcar_procesada(db, id)
+        avisar_procesado(id, celular_wp, "Conferencia")
         if conferencia_cfg.link_youtube and settings.WHATSAPP_NOTIFICAR_CONFERENCIA:
             _push_notif(
                 "notificar_conferencia",
@@ -629,6 +651,7 @@ def _finalizar_comprobante(
     if is_relampago:
         db.commit()
         _marcar_procesada(db, id)
+        avisar_procesado(id, celular_wp, "Número relámpago")
         if relampago_cfg.numero and settings.WHATSAPP_NOTIFICAR_RELAMPAGO:
             _push_notif(
                 "notificar_relampago",
@@ -647,6 +670,7 @@ def _finalizar_comprobante(
         cliente_rp, asignacion, rifa_rp = asignar_relampago_personalizado(db, phone_local, rp_cfg, id)
         db.commit()
         _marcar_procesada(db, id)
+        avisar_procesado(id, celular_wp, "Relámpago personalizado")
         notificar_relampago_personalizado(celular_wp, asignacion.number, rifa_rp)
         extra_rifa = f" y número de rifa {rifa_rp.numero}" if rifa_rp else ""
         return ReprocesarOut(
@@ -661,6 +685,7 @@ def _finalizar_comprobante(
         registrar_entrega_tabla_numerologica(db, phone_local, id)
         db.commit()
         _marcar_procesada(db, id)
+        avisar_procesado(id, celular_wp, "Tabla numerológica")
         enviada = notificar_tabla_numerologica(db, celular_wp)
         return ReprocesarOut(
             es_comprobante=True,
@@ -675,6 +700,7 @@ def _finalizar_comprobante(
         db.commit()
         _marcar_procesada(db, id)
         if pagadas:
+            avisar_procesado(id, celular_wp, "Rifa enumerada")
             notificar_pago(phone_local, pagadas)
         if pagadas and chat_db is not None:
             media = chat_db.execute(
@@ -709,6 +735,7 @@ def _finalizar_comprobante(
         )
         db.commit()
         _marcar_procesada(db, id)
+        avisar_procesado(id, celular_wp, "Suscripción VIP")
         if not era_vip:
             from app.core.live_events import publish_event
             publish_event("nuevo_vip", {"nombre": cliente.nombre})
@@ -748,6 +775,7 @@ def _finalizar_comprobante(
         db.flush()
         db.commit()
         _marcar_procesada(db, id)
+        avisar_procesado(id, celular_wp, "Suscripción VIP")
         notificar_nuevo_numero_vip(celular_wp, vip_num.number, vip_num.valid_until)
         notificar_codigo_asignado(celular_wp, 1, codigo_vip)
         from app.core.live_events import publish_event
@@ -1030,6 +1058,7 @@ def _procesar_analizados_pendientes(
                 image_hash=ia.image_hash,
                 origen="procesar_masivo",
                 chat_db=chat_db,
+                avisar_no_valido_cliente=False,
             )
             if resultado.accion in _ACCIONES_FINALES:
                 procesados += 1

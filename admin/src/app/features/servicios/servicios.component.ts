@@ -34,6 +34,7 @@ export class ServiciosComponent implements OnInit, OnDestroy {
   reHasta = '';
   private pollRe: ReturnType<typeof setInterval> | null = null;
   diasVipMasivo = 15;
+  bienvenidaVipMasivo = true;
   savingVipMasivo = signal(false);
   cargandoVipMasivo = signal(false);
   procesandoVipMasivo = signal(false);
@@ -253,7 +254,7 @@ export class ServiciosComponent implements OnInit, OnDestroy {
     this.cargandoVipMasivo.set(true);
     this.error.set('');
     this.ok.set('');
-    this.svc.cargarExcelVipMasivo(archivo, dias).subscribe({
+    this.svc.cargarExcelVipMasivo(archivo, dias, this.bienvenidaVipMasivo).subscribe({
       next: (lote) => {
         this.setLoteVipMasivo(lote);
         this.cargandoVipMasivo.set(false);

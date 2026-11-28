@@ -53,6 +53,7 @@ from app.services.servicios_config import (
 from app.services.relampago_personalizado import asignar_relampago_personalizado, notificar_relampago_personalizado
 from app.services.tabla_numerologica import notificar_tabla_numerologica, registrar_entrega as registrar_entrega_tabla_numerologica
 from app.services.rifa_enumerada import boletas_por_pagar, marcar_boletas_pagadas, notificar_pago, subir_comprobante
+from app.services.comprobante_avisos import avisar_no_valido, avisar_procesado
 from app.services.suscripciones import renovar_cliente
 from app.services.vision_ia import analizar_imagen_con_ia
 from app.core.live_events import publish_event
@@ -805,6 +806,8 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                     resumen["procesados"] += 1
                 except Exception as exc:
                     print(f"[CRON pagos] ERROR ocultando mensaje hash-dup msg={msg_id}: {exc}")
+                if hash_ya_procesado.es_comprobante:
+                    avisar_no_valido(msg_id, celular_wp, "ya_procesado")
                 continue
 
             # ── 3. Llamada a la IA ─────────────────────────────────────────────
@@ -843,10 +846,12 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
             # ── 5. ¿Aplica para renovación? ────────────────────────────────────
             if not es_comprobante:
                 print(f"[CRON pagos] msg={msg_id}: no es comprobante, ignorado")
+                avisar_no_valido(msg_id, celular_wp, "no_es_comprobante")
                 continue
 
             if not comprobante_num:
                 print(f"[CRON pagos] msg={msg_id}: comprobante sin número extraído, ignorado")
+                avisar_no_valido(msg_id, celular_wp, "sin_numero")
                 continue
 
             if not destino_valido:
@@ -854,6 +859,7 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                     f"[CRON pagos] msg={msg_id}: destino no validado "
                     f"(numero='{numero_destino}', nombre='{nombre_destino}'), queda para validación manual"
                 )
+                avisar_no_valido(msg_id, celular_wp, "destino_invalido")
                 continue
 
             if not _is_valid_local_phone(celular_local):
@@ -925,11 +931,13 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                     f"ni conferencia ({conferencia_cfg.valor if conferencia_cfg.activo else 'inactivo'}) "
                     f"ni conferencia_vip ({conferencia_vip_cfg.valor if conferencia_vip_cfg.activo else 'inactivo'}), ignorado"
                 )
+                avisar_no_valido(msg_id, celular_wp, "monto_incorrecto")
                 continue
 
             # Sin boletas por pagar no se registra ni se oculta: el comprobante queda pendiente.
             if is_rifa_enum and boletas_por_pagar(db, celular_local) == 0:
                 print(f"[CRON pagos] msg={msg_id}: rifa enumerada, {celular_local} no tiene boletas por pagar; queda pendiente")
+                avisar_no_valido(msg_id, celular_wp, "sin_boletas")
                 continue
 
             # ── 6. Intentar registrar comprobante único ─────────────────────────
@@ -971,9 +979,11 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                 continue
 
             if not comprobante_nuevo:
+                avisar_no_valido(msg_id, celular_wp, "ya_procesado")
                 continue  # duplicado: ya ocultamos, no renovamos
 
             if is_conferencia_vip:
+                avisar_procesado(msg_id, celular_wp, "Conferencia VIP")
                 if settings.WHATSAPP_NOTIFICAR_CONFERENCIA:
                     try:
                         push(
@@ -993,6 +1003,7 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                 continue
 
             if is_conferencia:
+                avisar_procesado(msg_id, celular_wp, "Conferencia")
                 if settings.WHATSAPP_NOTIFICAR_CONFERENCIA:
                     try:
                         push(
@@ -1012,6 +1023,7 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                 continue
 
             if is_relampago:
+                avisar_procesado(msg_id, celular_wp, "Número relámpago")
                 if relampago_cfg.numero and settings.WHATSAPP_NOTIFICAR_RELAMPAGO:
                     try:
                         push(
@@ -1035,6 +1047,7 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                     db.rollback()
                     print(f"[CRON pagos] ERROR asignando relampago personalizado msg={msg_id} celular={celular_local}: {exc}")
                     continue
+                avisar_procesado(msg_id, celular_wp, "Relámpago personalizado")
                 try:
                     notificar_relampago_personalizado(celular_wp, asignacion.number, rifa_rp)
                 except Exception as exc:
@@ -1054,6 +1067,7 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                     db.rollback()
                     print(f"[CRON pagos] ERROR registrando tabla numerologica msg={msg_id} celular={celular_local}: {exc}")
                     continue
+                avisar_procesado(msg_id, celular_wp, "Tabla numerológica")
                 try:
                     if not notificar_tabla_numerologica(db, celular_wp):
                         print(f"[CRON pagos] msg={msg_id}: tabla numerologica sin foto cargada, no se envió")
@@ -1072,8 +1086,11 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                     continue
                 print(f"[CRON pagos] msg={msg_id}: rifa enumerada, {len(pagadas)} boleta(s) pagadas por {celular_local}")
                 if pagadas:
+                    avisar_procesado(msg_id, celular_wp, "Rifa enumerada")
                     notificar_pago(celular_local, pagadas)
                     subir_comprobante(celular_local, comprobante_num, base64_img, mime_type)
+                else:
+                    avisar_no_valido(msg_id, celular_wp, "sin_boletas")
                 continue
 
             # ── 8. Renovar o crear cliente ─────────────────────────────────────
@@ -1098,9 +1115,11 @@ def _procesar_pagos_automatico(fecha: date | None = None, todas_fechas: bool = F
                     db.commit()
                     if not era_vip:
                         publish_event("nuevo_vip", {"nombre": cliente.nombre})
+                    avisar_procesado(msg_id, celular_wp, "Suscripción VIP")
                     print(f"[CRON pagos] msg={msg_id}: renovado cliente {celular_local} hasta {nueva_sus.fin.date()}")
                 else:
                     nuevo_cli = _crear_cliente_vip(db, celular_local, celular_wp)
+                    avisar_procesado(msg_id, celular_wp, "Suscripción VIP")
                     print(f"[CRON pagos] msg={msg_id}: cliente nuevo VIP creado {celular_local} id={nuevo_cli.id}")
 
             except Exception as exc:

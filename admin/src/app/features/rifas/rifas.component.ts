@@ -233,6 +233,15 @@ export class RifasComponent implements OnInit {
     });
   }
 
+  inactivar(rifa: RifaItem) {
+    if (!confirm(`¿Inactivar el evento "${rifa.titulo}"? No se asignarán más boletas y podrás reactivarlo después.`)) return;
+    this.svc.inactivar(rifa.id).subscribe({ next: () => this.load() });
+  }
+
+  activar(rifa: RifaItem) {
+    this.svc.activar(rifa.id).subscribe({ next: () => this.load() });
+  }
+
   finalizar(rifa: RifaItem) {
     if (!confirm(`¿Finalizar la rifa "${rifa.titulo}" sin registrar ganador?`)) return;
     this.svc.finalizar(rifa.id).subscribe({ next: () => this.load() });
@@ -241,6 +250,27 @@ export class RifasComponent implements OnInit {
   // ── Utilidades ─────────────────────────────────────────────────────────
 
   imagenUrl(id: string): string { return this.svc.imagenUrl(id); }
+
+  exportandoBoletas = signal(false);
+
+  descargarBoletas() {
+    this.exportandoBoletas.set(true);
+    this.svc.exportarBoletas().subscribe({
+      next: (blob: Blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'boletas_eventos.xlsx';
+        a.click();
+        URL.revokeObjectURL(url);
+        this.exportandoBoletas.set(false);
+      },
+      error: () => {
+        this.exportandoBoletas.set(false);
+        this.errorMsg.set('No fue posible descargar las boletas.');
+      },
+    });
+  }
 
   formatNum(n: number, seqFin: number): string {
     const digits = String(seqFin).length;

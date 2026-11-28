@@ -321,6 +321,13 @@
         <small>Se guarda como predeterminado y se copia al lote al cargar el Excel.</small>
       </div>
       <div class="field">
+        <label>
+          <input type="checkbox" [(ngModel)]="bienvenidaVipMasivo" />
+          Enviar mensaje de bienvenida (invitación "QUIERO SER VIP")
+        </label>
+        <small>Marcado: se invita y el VIP se otorga cuando el cliente responde. Desmarcado: se otorga el VIP de inmediato, sin mensaje. Queda guardado en el lote.</small>
+      </div>
+      <div class="field">
         <label>Excel de celulares (.xlsx)</label>
         <input type="file" accept=".xlsx" [disabled]="cargandoVipMasivo() || loteVipMasivo()?.estado === 'procesando'" (change)="onExcelVipMasivo($event)" />
         <small>
@@ -357,17 +364,17 @@
         @if (loteVip.estado === 'cargado') {
           <div class="actions">
             <button class="btn-primary" [disabled]="procesandoVipMasivo()" (click)="procesarVipMasivo()">
-              @if (procesandoVipMasivo()) { Iniciando... } @else { Otorgar VIP y notificar }
+              @if (procesandoVipMasivo()) { Iniciando... } @else { {{ loteVip.enviar_bienvenida ? 'Enviar invitación' : 'Otorgar VIP' }} }
             </button>
           </div>
         } @else {
           <p>
             @if (loteVip.estado === 'procesando') { <strong>Procesando...</strong> } @else { <strong>Proceso finalizado.</strong> }
-            {{ loteVip.creados }} creados · {{ loteVip.activados }} activados ·
+            {{ loteVip.creados }} creados · {{ loteVip.activados }} activados · {{ loteVip.invitados }} invitados esperando respuesta ·
             {{ loteVip.omitidos_vip_activo }} VIP activos omitidos · {{ loteVip.errores }} errores.
           </p>
           @if (loteVip.estado === 'procesando') {
-            <progress [value]="loteVip.creados + loteVip.activados + loteVip.omitidos_vip_activo + loteVip.errores" [max]="loteVip.validas"></progress>
+            <progress [value]="loteVip.creados + loteVip.activados + loteVip.invitados + loteVip.omitidos_vip_activo + loteVip.errores" [max]="loteVip.validas"></progress>
           }
         }
       </div>

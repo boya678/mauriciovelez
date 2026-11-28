@@ -14,7 +14,7 @@ TEXTO_PROPORCION = 0.62    # alto del número respecto al alto de la franja
 TEXTO_MAX_ANCHO = 0.8      # el número nunca ocupa más de este porcentaje del ancho
 
 CELULAR_RE = re.compile(r"^57\d{10}$")
-MAX_FILAS = 20000
+MAX_FILAS = 50000
 
 
 def _fuente(tamano: int) -> ImageFont.ImageFont:

@@ -15,7 +15,7 @@ export interface RifaItem {
   solo_vip: boolean;
   tipos_cliente: number[];
   ganador_numero: number | null;
-  estado: 'activa' | 'finalizada';
+  estado: 'activa' | 'inactiva' | 'finalizada';
   tiene_imagen: boolean;
   total_boletas: number;
   created_at: string;
@@ -67,9 +67,21 @@ export class RifasAdminService {
     return this.http.post<RifaItem>(`${this.base}/${id}/finalizar`, {});
   }
 
+  inactivar(id: string): Observable<RifaItem> {
+    return this.http.post<RifaItem>(`${this.base}/${id}/inactivar`, {});
+  }
+
+  activar(id: string): Observable<RifaItem> {
+    return this.http.post<RifaItem>(`${this.base}/${id}/activar`, {});
+  }
+
   boletas(id: string, page = 1, size = 50): Observable<PaginadoBoletas> {
     const params = new HttpParams().set('page', page).set('size', size);
     return this.http.get<PaginadoBoletas>(`${this.base}/${id}/boletas`, { params });
+  }
+
+  exportarBoletas(): Observable<Blob> {
+    return this.http.get(`${this.base}/boletas/exportar`, { responseType: 'blob' });
   }
 
   tiposCliente(): Observable<TipoClienteItem[]> {

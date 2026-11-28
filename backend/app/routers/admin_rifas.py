@@ -1,9 +1,13 @@
 import json
+import io
 import logging
+import re
 import uuid
 from datetime import date, datetime, timezone
 from typing import Optional
+from zoneinfo import ZoneInfo
 
+import openpyxl
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
@@ -257,6 +261,42 @@ def finalizar_rifa(
     return _to_out(rifa, total)
 
 
+@router.post("/{rifa_id}/inactivar", response_model=RifaOut)
+def inactivar_rifa(
+    rifa_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _user=Depends(get_current_platform_user),
+):
+    rifa = db.get(Rifa, rifa_id)
+    if not rifa:
+        raise HTTPException(404, "Rifa no encontrada")
+    if rifa.estado != "activa":
+        raise HTTPException(400, "Solo se puede inactivar un evento activo")
+    rifa.estado = "inactiva"
+    db.commit()
+    db.refresh(rifa)
+    total = db.query(RifaBoleta).filter(RifaBoleta.rifa_id == rifa.id).count()
+    return _to_out(rifa, total)
+
+
+@router.post("/{rifa_id}/activar", response_model=RifaOut)
+def activar_rifa(
+    rifa_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _user=Depends(get_current_platform_user),
+):
+    rifa = db.get(Rifa, rifa_id)
+    if not rifa:
+        raise HTTPException(404, "Rifa no encontrada")
+    if rifa.estado != "inactiva":
+        raise HTTPException(400, "Solo se puede activar un evento inactivo")
+    rifa.estado = "activa"
+    db.commit()
+    db.refresh(rifa)
+    total = db.query(RifaBoleta).filter(RifaBoleta.rifa_id == rifa.id).count()
+    return _to_out(rifa, total)
+
+
 @router.get("/{rifa_id}/boletas")
 def listar_boletas(
     rifa_id: uuid.UUID,
@@ -287,3 +327,52 @@ def listar_boletas(
         for b, nombre, celular in rows
     ]
     return {"total": total, "page": page, "size": size, "items": items}
+
+
+@router.get("/boletas/exportar")
+def exportar_boletas(
+    db: Session = Depends(get_db),
+    _user=Depends(get_current_platform_user),
+):
+    """Excel con una hoja por evento: todas las boletas asignadas y a quién."""
+    tz = ZoneInfo("America/Bogota")
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    usados: set[str] = set()
+
+    for rifa in db.query(Rifa).order_by(Rifa.created_at.desc()).all():
+        base = re.sub(r"[\\/*?:\[\]]", " ", rifa.titulo).strip()[:28] or "Evento"
+        nombre, n = base, 2
+        while nombre.lower() in usados:
+            nombre = f"{base[:26]} {n}"
+            n += 1
+        usados.add(nombre.lower())
+
+        ws = wb.create_sheet(nombre)
+        ws.append(["Evento", "Número", "Nombre", "Celular", "Fecha asignación"])
+        digitos = len(str(rifa.seq_fin))
+        filas = (
+            db.query(RifaBoleta, Cliente.nombre, Cliente.celular)
+            .join(Cliente, RifaBoleta.cliente_id == Cliente.id)
+            .filter(RifaBoleta.rifa_id == rifa.id)
+            .order_by(RifaBoleta.numero)
+            .all()
+        )
+        for b, cli_nombre, celular in filas:
+            asignado = b.asignado_en
+            if asignado is not None:
+                if asignado.tzinfo is None:
+                    asignado = asignado.replace(tzinfo=timezone.utc)
+                asignado = asignado.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+            ws.append([rifa.titulo, str(b.numero).zfill(digitos), cli_nombre, celular, asignado or ""])
+
+    if not wb.sheetnames:
+        wb.create_sheet("Sin eventos")
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="boletas_eventos.xlsx"'},
+    )

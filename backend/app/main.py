@@ -31,6 +31,7 @@ from app.routers import admin_vip_masivo
 from app.services import rifa_enumerada
 from app.services import rifa_enumerada_solicitudes
 from app.services import vip_masivo
+from app.services import vip_masivo_solicitudes
 from app.core import scheduler
 from app.core import notification_worker
 
@@ -43,10 +44,12 @@ async def lifespan(app: FastAPI):
     rifa_enumerada_solicitudes.start()
     rifa_enumerada_solicitudes.reanudar_entregas()
     vip_masivo.reanudar_lotes()
+    vip_masivo_solicitudes.start()
     yield
     scheduler.stop()
     notification_worker.stop()
     rifa_enumerada_solicitudes.stop()
+    vip_masivo_solicitudes.stop()
 
 
 app = FastAPI(title="Mauricio Velez API", version="1.0.0", lifespan=lifespan)

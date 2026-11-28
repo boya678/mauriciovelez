@@ -60,6 +60,45 @@ def _send_template(numero_dest: str, template: str, components: list) -> str | N
         return None
 
 
+def _send_text(numero_dest: str, texto: str) -> str | None:
+    """Mensaje de texto libre (solo válido dentro de la ventana de 24 h)."""
+    body = {
+        "messaging_product": "whatsapp",
+        "to": numero_dest,
+        "type": "text",
+        "text": {"body": texto},
+    }
+    resp = httpx.post(_wa_url(), json=body, headers=_wa_headers(), timeout=10)
+    if resp.status_code >= 400:
+        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+    try:
+        return resp.json()["messages"][0]["id"]
+    except (KeyError, IndexError, ValueError):
+        return None
+
+
+def _send_text_o_plantilla(numero_dest: str, texto: str, template: str, components: list) -> str | None:
+    """Texto libre dentro de la ventana de 24 h; si Meta la da por cerrada (131047), usa la plantilla."""
+    body = {
+        "messaging_product": "whatsapp",
+        "to": numero_dest,
+        "type": "text",
+        "text": {"body": texto},
+    }
+    resp = httpx.post(_wa_url(), json=body, headers=_wa_headers(), timeout=10)
+    if resp.status_code < 400:
+        try:
+            return resp.json()["messages"][0]["id"]
+        except (KeyError, IndexError, ValueError):
+            return None
+    if "131047" not in resp.text:
+        raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:200]}")
+    if not template:
+        logger.warning("Ventana de 24 h cerrada y sin plantilla configurada para %s", numero_dest)
+        return None
+    return _send_template(numero_dest, template, components)
+
+
 def _log_chat(numero_dest: str, content: str, external_id: str | None) -> None:
     """Deja constancia en chatsystem de la notificación enviada (best-effort)."""
     if _SessionChat is None:
@@ -151,9 +190,10 @@ def _dispatch(type: str, celular: str, params: dict) -> None:
 
     elif type == "codigo_cliente":
         codigo = params["codigo_vip"]
+        etiqueta = "código de embajador" if params.get("tipo_cliente") == 3 else "código VIP"
         msg_id = _send_template(numero_dest, settings.WHATSAPP_TEMPLATE_CODIGO, [
             {"type": "body", "parameters": [
-                {"type": "text", "text": codigo},
+                {"type": "text", "text": f"tu {etiqueta} es {codigo}"},
             ]},
         ])
         _log_chat(numero_dest, f"[Notificación WhatsApp] Código de cliente asignado: {codigo}", msg_id)
@@ -246,9 +286,39 @@ def _dispatch(type: str, celular: str, params: dict) -> None:
             return
         dias = str(params["dias"])
         msg_id = _send_template(numero_dest, settings.WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO, [
-            {"type": "body", "parameters": [{"type": "text", "text": dias}]},
+            {"type": "header", "parameters": [
+                {"type": "video", "video": {"link": settings.WHATSAPP_VIP_MASIVO_VIDEO_URL}},
+            ]},
         ])
         _log_chat(numero_dest, f"[Notificación WhatsApp] Suscripción VIP gratuita por {dias} días", msg_id)
+
+    elif type == "vip_bienvenida":
+        msg_id = _send_text(numero_dest, "Excelente decisión Victorioso, bienvenido a los miembros VIP")
+        _log_chat(numero_dest, "[Notificación WhatsApp] Bienvenida a miembros VIP", msg_id)
+
+    elif type == "vip_ya_activo":
+        msg_id = _send_text(numero_dest, "Victorioso, ya eras miembro VIP con anterioridad. Tu suscripción sigue activa.")
+        _log_chat(numero_dest, "[Notificación WhatsApp] Aviso: ya era VIP con anterioridad", msg_id)
+
+    elif type == "comprobante_procesado":
+        proceso = str(params["proceso"])
+        msg_id = _send_text_o_plantilla(
+            numero_dest,
+            f"Recibimos y procesamos tu comprobante de pago. Proceso: {proceso}.",
+            settings.WHATSAPP_TEMPLATE_NOTIFICACION_COMPROBANTE_PROCESADO,
+            [{"type": "body", "parameters": [{"type": "text", "text": proceso}]}],
+        )
+        _log_chat(numero_dest, f"[Notificación WhatsApp] Comprobante procesado: {proceso}", msg_id)
+
+    elif type == "comprobante_no_valido":
+        razon = str(params["razon"])
+        msg_id = _send_text_o_plantilla(
+            numero_dest,
+            f"No pudimos validar tu comprobante. {razon}",
+            settings.WHATSAPP_TEMPLATE_NOTIFICACION_COMPROBANTE_NO_VALIDO,
+            [{"type": "body", "parameters": [{"type": "text", "text": razon}]}],
+        )
+        _log_chat(numero_dest, f"[Notificación WhatsApp] Comprobante no válido: {razon}", msg_id)
 
     elif type == "notificar_conferencia":
         if not settings.WHATSAPP_NOTIFICAR_CONFERENCIA:

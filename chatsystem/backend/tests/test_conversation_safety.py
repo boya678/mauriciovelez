@@ -1,3 +1,5 @@
+import json
+import time
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -8,6 +10,8 @@ import httpx
 from fastapi import HTTPException
 
 from app.api import conversations as conversations_api
+from app.api import webhook as webhook_api
+from app.db.tenant import _tenant_cache
 from app.agents.nodes import should_escalate
 from app.models.conversation import ConversationStatus
 from app.models.message import MessageStatus, SenderType
@@ -134,6 +138,113 @@ def handoff_data(conv, msg):
         "handoff_after_send": True,
         "conversation_id": str(conv.id),
     }
+
+
+class VipWebhookTests(unittest.IsolatedAsyncioTestCase):
+    async def _receive(self, messages, redis, publish):
+        payload = {"entry": [{"changes": [{"value": {"messages": messages}}]}]}
+        request = SimpleNamespace(
+            headers={},
+            body=AsyncMock(return_value=b"{}"),
+            json=AsyncMock(return_value=payload),
+        )
+        with (
+            patch.dict(_tenant_cache, {"prueba": (tenant(webhook_secret=None), time.monotonic())}, clear=True),
+            patch.object(webhook_api, "get_redis", AsyncMock(return_value=redis)),
+            patch.object(webhook_api, "xadd", publish),
+            patch("app.db.session.make_tenant_session", return_value=FakeSessionContext(FakeSession())),
+        ):
+            return await webhook_api.receive_webhook(request, tenant_param="prueba")
+
+    def _button(self, text_value="QUIERO SER VIP", message_id="wamid.vip"):
+        return {
+            "type": "button", "id": message_id, "from": "573224920775",
+            "button": {"text": text_value}, "context": {"id": "wamid.aviso"},
+        }
+
+    async def test_vip_button_queues_exact_contract_without_bot(self):
+        redis = SimpleNamespace(rpush=AsyncMock())
+        publish = AsyncMock()
+
+        result = await self._receive([self._button()], redis, publish)
+
+        self.assertEqual(result, {"status": "ok"})
+        redis.rpush.assert_awaited_once()
+        queue_name, serialized = redis.rpush.await_args.args
+        self.assertEqual(queue_name, "vip:solicitudes")
+        self.assertEqual(json.loads(serialized), {
+            "celular": "573224920775", "contexto_wamid": "wamid.aviso",
+        })
+        publish.assert_not_awaited()
+
+    async def test_typed_vip_ignores_case_and_edge_spaces_without_context(self):
+        redis = SimpleNamespace(rpush=AsyncMock())
+        publish = AsyncMock()
+        message_data = {
+            "type": "text", "id": "wamid.typed", "from": "573224920775",
+            "text": {"body": "  QuIeRo SeR ViP  "},
+        }
+
+        await self._receive([message_data], redis, publish)
+
+        self.assertEqual(redis.rpush.await_args.args[0], "vip:solicitudes")
+        self.assertEqual(json.loads(redis.rpush.await_args.args[1]), {"celular": "573224920775"})
+        publish.assert_not_awaited()
+
+    async def test_other_messages_still_go_to_chat(self):
+        redis = SimpleNamespace(rpush=AsyncMock())
+        publish = AsyncMock()
+        message_data = {
+            "type": "text", "id": "wamid.normal", "from": "573224920775",
+            "text": {"body": "Quiero ser VIP, cuanto cuesta?"},
+        }
+
+        await self._receive([message_data, self._button("OTRA OPCION", "wamid.other")], redis, publish)
+
+        redis.rpush.assert_not_awaited()
+        self.assertEqual(publish.await_count, 2)
+        self.assertEqual(publish.await_args_list[0].args[2]["external_id"], "wamid.normal")
+
+    async def test_mixed_menu_events_keep_separate_lists_and_normal_chat(self):
+        redis = SimpleNamespace(rpush=AsyncMock())
+        publish = AsyncMock()
+        normal = {
+            "type": "text", "id": "wamid.normal", "from": "573224920775",
+            "text": {"body": "Hola"},
+        }
+
+        await self._receive([
+            self._button(), self._button("SOLICITAR BOLETAS", "wamid.rifa"), normal,
+        ], redis, publish)
+
+        self.assertEqual([call.args[0] for call in redis.rpush.await_args_list], [
+            "rifa_enumerada:solicitudes", "vip:solicitudes",
+        ])
+        for call in redis.rpush.await_args_list:
+            self.assertEqual(json.loads(call.args[1]), {
+                "celular": "573224920775", "contexto_wamid": "wamid.aviso",
+            })
+        publish.assert_awaited_once()
+        self.assertEqual(publish.await_args.args[2]["external_id"], "wamid.normal")
+
+    async def test_duplicate_vip_requests_are_not_filtered(self):
+        redis = SimpleNamespace(rpush=AsyncMock())
+        publish = AsyncMock()
+
+        await self._receive([self._button(), self._button()], redis, publish)
+
+        self.assertEqual(redis.rpush.await_count, 2)
+        publish.assert_not_awaited()
+
+    async def test_redis_failure_retries_webhook_without_bot_fallback(self):
+        redis = SimpleNamespace(rpush=AsyncMock(side_effect=RuntimeError("Redis unavailable")))
+        publish = AsyncMock()
+
+        with self.assertRaises(HTTPException) as caught:
+            await self._receive([self._button()], redis, publish)
+
+        self.assertEqual(caught.exception.status_code, 503)
+        publish.assert_not_awaited()
 
 
 class HandoffPolicyTests(unittest.TestCase):
@@ -1150,6 +1261,52 @@ class StartConversationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             whatsapp_template_name="inicio_chat",
             whatsapp_template_language="es",
         )
+
+    async def test_start_template_includes_generic_body_parameter(self):
+        for has_history in (False, True):
+            with self.subTest(has_history=has_history):
+                tenant_context = self._tenant_context()
+                agent_id = uuid.uuid4()
+                saved_conv = conversation(
+                    tenant_id=tenant_context.id,
+                    status=ConversationStatus.HUMAN_ACTIVE,
+                    assigned_agent_id=agent_id,
+                )
+                closed_conv = conversation(
+                    tenant_id=tenant_context.id,
+                    phone=saved_conv.phone,
+                    status=ConversationStatus.CLOSED,
+                    last_user_message_at=datetime.now(timezone.utc) - timedelta(hours=25),
+                ) if has_history else None
+                db = FakeSession([None, closed_conv, saved_conv])
+                db.flush = AsyncMock()
+                send = AsyncMock()
+
+                with (
+                    patch.object(conversations_api, "send_template_message", send),
+                    patch.object(conversations_api, "send_text_message", AsyncMock()) as send_text,
+                    patch.object(conversations_api.manager, "publish", AsyncMock()),
+                    patch.object(conversations_api, "record_messages", AsyncMock()),
+                    patch("app.db.session.AsyncSessionLocal", return_value=FakeSessionContext(FakeSession())),
+                ):
+                    result = await conversations_api.start_conversation(
+                        conversations_api.StartConversationBody(phone=saved_conv.phone),
+                        tenant=tenant_context,
+                        db=db,
+                        agent=SimpleNamespace(id=agent_id),
+                    )
+
+                send.assert_awaited_once_with(
+                    phone_id=tenant_context.whatsapp_phone_id,
+                    token=tenant_context.whatsapp_token,
+                    to=saved_conv.phone,
+                    template_name=tenant_context.whatsapp_template_name,
+                    language=tenant_context.whatsapp_template_language,
+                    body_params=[conversations_api.settings.HUMAN_HANDOFF_TEMPLATE_PARAM_TEXT],
+                )
+                send_text.assert_not_awaited()
+                self.assertEqual(result.status, ConversationStatus.HUMAN_ACTIVE)
+                self.assertEqual(db.commits, 1)
 
     async def test_phone_advisory_lock_precedes_open_conversation_check(self):
         tenant_context = self._tenant_context()

@@ -13,3 +13,4 @@ from app.models.rifa_enumerada import RifaEnumeradaBase, RifaEnumeradaBoleta, Ri
 from app.models.rifa import Rifa, RifaBoleta, RifaNumero  # noqa: F401
 from app.models.ia_token_uso import IaTokenUso  # noqa: F401
 from app.models.vip_masivo import VipMasivoLote, VipMasivoRegistro  # noqa: F401
+from app.models.comprobante_aviso import ComprobanteAviso  # noqa: F401

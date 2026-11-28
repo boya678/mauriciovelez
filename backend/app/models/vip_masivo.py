@@ -16,6 +16,7 @@ class VipMasivoLote(Base):
     usuario: Mapped[str] = mapped_column(String(100), nullable=False)
     archivo: Mapped[str] = mapped_column(String(200), nullable=False)
     dias: Mapped[int] = mapped_column(Integer, nullable=False)
+    enviar_bienvenida: Mapped[bool] = mapped_column(default=True, nullable=False)
     estado: Mapped[str] = mapped_column(String(12), nullable=False, default="cargado")
     total_filas: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     validas: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -39,6 +40,8 @@ class VipMasivoRegistro(Base):
     suscripcion_fin: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     estado: Mapped[str] = mapped_column(String(24), nullable=False, default="pendiente")
     notificacion_encolada: Mapped[bool] = mapped_column(default=False, nullable=False)
+    origen_asignacion: Mapped[str | None] = mapped_column(String(12), nullable=True)  # automatico | bienvenida
+    respondio_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     __table_args__ = (UniqueConstraint("lote_id", "celular_local", name="uq_vip_masivo_lote_celular"),)

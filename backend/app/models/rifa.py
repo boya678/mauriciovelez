@@ -26,7 +26,7 @@ class Rifa(Base):
     solo_vip: Mapped[bool] = mapped_column(Boolean(), nullable=False, default=False)
     tipos_cliente: Mapped[list] = mapped_column(JSONB(), nullable=False, default=list)
     ganador_numero: Mapped[int | None] = mapped_column(Integer(), nullable=True)
-    estado: Mapped[str] = mapped_column(String(20), nullable=False, default="activa")  # activa | finalizada
+    estado: Mapped[str] = mapped_column(String(20), nullable=False, default="activa")  # activa | inactiva | finalizada
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

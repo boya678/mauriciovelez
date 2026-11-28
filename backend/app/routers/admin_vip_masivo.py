@@ -49,6 +49,7 @@ class LoteOut(BaseModel):
     archivo: str
     estado: str
     dias: int
+    enviar_bienvenida: bool
     total_filas: int
     validas: int
     invalidas: int
@@ -57,6 +58,7 @@ class LoteOut(BaseModel):
     activados: int
     omitidos_vip_activo: int
     errores: int
+    invitados: int
     invalidas_detalle: list[InvalidRow]
 
 
@@ -73,6 +75,7 @@ def _lote_out(db: Session, lote: VipMasivoLote) -> LoteOut:
         archivo=lote.archivo,
         estado=lote.estado,
         dias=lote.dias,
+        enviar_bienvenida=lote.enviar_bienvenida,
         total_filas=lote.total_filas,
         validas=lote.validas,
         invalidas=lote.invalidas,
@@ -81,6 +84,7 @@ def _lote_out(db: Session, lote: VipMasivoLote) -> LoteOut:
         activados=estados.get("vip_activado", 0),
         omitidos_vip_activo=estados.get("vip_activo_omitido", 0),
         errores=estados.get("error", 0),
+        invitados=estados.get("invitado", 0),
         invalidas_detalle=[InvalidRow(**row) for row in json.loads(lote.invalidas_json or "[]")],
     )
 
@@ -109,6 +113,7 @@ def put_config(payload: ConfigIn, db: Session = Depends(get_db), user=Depends(re
 def cargar_excel(
     archivo: UploadFile = File(...),
     dias: Optional[int] = None,
+    bienvenida: bool = True,
     db: Session = Depends(get_db),
     user=Depends(require_admin),
 ):
@@ -131,6 +136,7 @@ def cargar_excel(
         usuario=user.usuario,
         archivo=(archivo.filename or "beneficiarios.xlsx")[:200],
         dias=dias_lote,
+        enviar_bienvenida=bienvenida,
         estado="cargado",
         total_filas=datos["total_filas"],
         validas=len(datos["validas"]),
@@ -155,7 +161,7 @@ def cargar_excel(
         action="CREATE",
         entity="servicios.vip_masivo",
         entity_id=str(lote.id),
-        detail={"archivo": lote.archivo, "validas": lote.validas, "invalidas": lote.invalidas, "dias": lote.dias},
+        detail={"archivo": lote.archivo, "validas": lote.validas, "invalidas": lote.invalidas, "dias": lote.dias, "bienvenida": lote.enviar_bienvenida},
     ))
     db.commit()
     db.refresh(lote)
@@ -187,7 +193,7 @@ def procesar_lote(lote_id: int, db: Session = Depends(get_db), user=Depends(requ
         raise HTTPException(status_code=409, detail="Ya hay un envío VIP masivo en proceso")
     faltantes = [
         nombre for nombre, valor in (
-            ("WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO", settings.WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO),
+            ("WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO", settings.WHATSAPP_TEMPLATE_NOTIFICACION_VIP_MASIVO or not lote.enviar_bienvenida),
             ("WHATSAPP_TOKEN", settings.WHATSAPP_TOKEN),
             ("WHATSAPP_PHONE_ID", settings.WHATSAPP_PHONE_ID),
         ) if not valor
@@ -213,6 +219,14 @@ def _fecha(valor):
     return valor.astimezone(COL_TZ).strftime("%d/%m/%Y %H:%M") if valor else ""
 
 
+def _tipo_asignacion(registro) -> str:
+    if registro.origen_asignacion == "bienvenida":
+        return "Por mensaje de bienvenida"
+    if registro.origen_asignacion == "automatico":
+        return "Automático"
+    return "Invitado, sin respuesta" if registro.estado == "invitado" else ""
+
+
 @router.get("/exportar")
 def exportar_registro(db: Session = Depends(get_db), _user=Depends(require_admin)):
     registros = db.execute(
@@ -236,7 +250,7 @@ def exportar_registro(db: Session = Depends(get_db), _user=Depends(require_admin
     ws.append([
         "Fecha proceso", "Lote", "Archivo", "Celular", "Nombre", "Días VIP",
         "Estado", "Suscripción desde", "Suscripción hasta", "Renovó por flujo normal", "Fecha renovación normal",
-        "Notificación encolada", "Error",
+        "Notificación encolada", "Error", "Bienvenida activada en el lote", "Tipo de asignación", "Fecha respuesta",
     ])
     clientes_export = []
     for registro, lote, cliente in registros:
@@ -249,6 +263,8 @@ def exportar_registro(db: Session = Depends(get_db), _user=Depends(require_admin
             _fecha(registro.suscripcion_fin),
             "Sí" if fecha_renovacion else "No",
             _fecha(fecha_renovacion), "Sí" if registro.notificacion_encolada else "No", registro.error or "",
+            "Sí" if lote.enviar_bienvenida else "No",
+            _tipo_asignacion(registro), _fecha(registro.respondio_at),
         ])
         if registro.cliente_id and registro.suscripcion_inicio and registro.suscripcion_fin:
             clientes_export.append(registro)

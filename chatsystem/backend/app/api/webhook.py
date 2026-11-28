@@ -37,13 +37,12 @@ logger = logging.getLogger(__name__)
 # no dedup, no reply to the user, no other list or format.
 RIFA_ENUMERADA_LIST = "rifa_enumerada:solicitudes"
 RIFA_BOTON_TEXTO = "solicitar boletas"
+VIP_SOLICITUDES_LIST = "vip:solicitudes"
+VIP_BOTON_TEXTO = "quiero ser vip"
 
 
-def _extract_rifa_requests(payload: dict) -> list[dict]:
-    """Find 'SOLICITAR BOLETAS' button taps (or typed equivalents) in a raw
-    Meta webhook payload. Each dict has the RPUSH-ready {"celular",
-    "contexto_wamid"} plus "wamid" (the triggering message's own id, used only
-    to exclude it from the normal chat pipeline — never sent to Redis)."""
+def _extract_menu_requests(payload: dict, button_text: str) -> list[dict]:
+    """Extract matching replies with an internal wamid for chat suppression."""
     requests: list[dict] = []
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
@@ -56,7 +55,7 @@ def _extract_rifa_requests(payload: dict) -> list[dict]:
                 else:
                     continue
 
-                if text_value.strip().lower() != RIFA_BOTON_TEXTO:
+                if text_value.strip().lower() != button_text:
                     continue
 
                 celular = msg.get("from") or ""
@@ -69,6 +68,10 @@ def _extract_rifa_requests(payload: dict) -> list[dict]:
                     request_data["contexto_wamid"] = contexto_wamid
                 requests.append(request_data)
     return requests
+
+
+def _extract_rifa_requests(payload: dict) -> list[dict]:
+    return _extract_menu_requests(payload, RIFA_BOTON_TEXTO)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -200,11 +203,27 @@ async def receive_webhook(
     except Exception:
         logger.exception("Rifa enumerada: no se pudo encolar la solicitud")
 
+    vip_requests = _extract_menu_requests(payload, VIP_BOTON_TEXTO)
+    vip_wamids = {vip_req["wamid"] for vip_req in vip_requests}
+    if vip_requests:
+        try:
+            vip_redis = await get_redis()
+            for vip_req in vip_requests:
+                to_push = {"celular": vip_req["celular"]}
+                if "contexto_wamid" in vip_req:
+                    to_push["contexto_wamid"] = vip_req["contexto_wamid"]
+                await vip_redis.rpush(VIP_SOLICITUDES_LIST, json.dumps(to_push, ensure_ascii=False))
+                logger.info("VIP: solicitud encolada celular=%s", vip_req["celular"])
+        except Exception as exc:
+            logger.exception("VIP: no se pudo encolar la solicitud")
+            raise HTTPException(status_code=503, detail="Could not queue VIP request") from exc
+
     messages = parse_incoming_message(payload)
-    if rifa_wamids:
+    external_menu_wamids = rifa_wamids | vip_wamids
+    if external_menu_wamids:
         # The raffle-ticket request is handled entirely by the external rifa
         # system — the chatsystem bot must not see it or reply to it.
-        messages = [m for m in messages if m.get("external_id") not in rifa_wamids]
+        messages = [m for m in messages if m.get("external_id") not in external_menu_wamids]
     if not messages:
         # Status updates or other events — just ack
         return {"status": "ok"}

@@ -304,6 +304,7 @@ async def start_conversation(
                 to=body.phone,
                 template_name=tenant.whatsapp_template_name,
                 language=tenant.whatsapp_template_language or "es",
+                body_params=[settings.HUMAN_HANDOFF_TEMPLATE_PARAM_TEXT],
             )
         except httpx.HTTPStatusError as exc:
             detail = exc.response.text

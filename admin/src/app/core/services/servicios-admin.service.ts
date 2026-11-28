@@ -51,6 +51,7 @@ export interface VipMasivoLote {
   archivo: string;
   estado: 'cargado' | 'procesando' | 'finalizado';
   dias: number;
+  enviar_bienvenida: boolean;
   total_filas: number;
   validas: number;
   invalidas: number;
@@ -59,6 +60,7 @@ export interface VipMasivoLote {
   activados: number;
   omitidos_vip_activo: number;
   errores: number;
+  invitados: number;
   invalidas_detalle: { fila: number; valor: string }[];
 }
 
@@ -217,10 +219,10 @@ export class ServiciosAdminService {
     return this.http.put<VipMasivoConfig>(`${this.base}/vip-masivo/config`, { dias });
   }
 
-  cargarExcelVipMasivo(archivo: File, dias: number) {
+  cargarExcelVipMasivo(archivo: File, dias: number, bienvenida: boolean) {
     const form = new FormData();
     form.append('archivo', archivo);
-    return this.http.post<VipMasivoLote>(`${this.base}/vip-masivo/lote?dias=${dias}`, form);
+    return this.http.post<VipMasivoLote>(`${this.base}/vip-masivo/lote?dias=${dias}&bienvenida=${bienvenida}`, form);
   }
 
   getUltimoLoteVipMasivo() {

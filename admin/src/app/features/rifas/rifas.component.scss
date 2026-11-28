@@ -94,6 +94,7 @@
 
   &--activa     { background: rgba(76, 175, 125, .2); color: #4caf7d; }
   &--finalizada { background: rgba(139, 143, 168, .2); color: var(--text-muted); }
+  &--inactiva { background: rgba(245, 158, 11, .2); color: #f59e0b; }
 }
 
 .badge-vip {
