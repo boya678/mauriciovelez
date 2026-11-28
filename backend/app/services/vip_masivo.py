@@ -166,7 +166,7 @@ def otorgar_vip(db, registro: VipMasivoRegistro, lote: VipMasivoLote, origen: st
         select(NumberUser).where(
             NumberUser.id_user == cliente.id,
             NumberUser.type == "vip",
-            NumberUser.valid_until >= today,
+            NumberUser.valid_until > today,
         ).limit(1)
     ).scalar_one_or_none()
     numero_nuevo = numero_vip is None

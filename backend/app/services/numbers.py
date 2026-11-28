@@ -8,7 +8,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models.numbers import Number
@@ -77,6 +77,9 @@ def assign_number(
     - Hace flush pero NO commit (responsabilidad del llamador).
     """
     today = datetime.now(ZoneInfo("America/Bogota")).date()
+    # Evita que dos transacciones tomen el mismo número del pool (se libera al commit).
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(7311001)"))
     if num_type == "relampago":
         valid_until = today + timedelta(days=max(1, vigencia_dias or 1) - 1)
     else:

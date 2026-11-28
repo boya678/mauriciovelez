@@ -96,7 +96,7 @@ def renovar_cliente(
     vip_row = db.execute(
         select(NumberUser).where(NumberUser.id_user == cliente.id, NumberUser.type == "vip")
     ).scalar_one_or_none()
-    if vip_row is None or vip_row.valid_until < today:
+    if vip_row is None or vip_row.valid_until <= today:
         nueva_vip = assign_number(db, cliente.id, "vip")
         if cliente.celular:
             celular_wp = f"{cliente.codigo_pais or '57'}{cliente.celular}"

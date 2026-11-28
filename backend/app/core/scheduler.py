@@ -14,7 +14,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from psycopg2 import sql
 from psycopg2.extras import execute_batch
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.exc import IntegrityError
 from zoneinfo import ZoneInfo
 
@@ -33,9 +33,7 @@ from app.models.suscripcion import Suscripcion
 from app.models.transaccion_procesada import TransaccionProcesada
 from app.services.notification_queue import push
 from app.services.numbers import (
-    _get_ciclo_param,
     assign_number,
-    calc_valid_until,
     notificar_codigo_asignado,
     notificar_nuevo_numero_free,
     notificar_nuevo_numero_vip,
@@ -250,18 +248,14 @@ def _procesar_loterias(fecha: date | None = None) -> None:
             )
             .filter(
                 NumberUser.date_assigned <= hoy_col,
-                NumberUser.valid_until >= hoy_col,
+                # valid_until es exclusivo en vip/free (primer día del ciclo siguiente, fijado al asignar con la vigencia central) e inclusivo en relampago.
+                or_(
+                    (NumberUser.type == "relampago") & (NumberUser.valid_until >= hoy_col),
+                    (NumberUser.type != "relampago") & (NumberUser.valid_until > hoy_col),
+                ),
             )
             .all()
         )
-
-        # vip/free: la vigencia sale de los parámetros centrales (valid_until es el primer día del ciclo siguiente,
-        # no un día válido). Relampago conserva su valid_until propio.
-        ciclos = {tipo: _get_ciclo_param(db, tipo) for tipo in ("vip", "free")}
-        historicos = [
-            h for h in historicos
-            if h.type not in ciclos or hoy_col < calc_valid_until(*ciclos[h.type], h.date)
-        ]
 
         nuevos_aciertos = 0
         for h in historicos:
@@ -476,7 +470,7 @@ def _reasignar_numeros_vencidos() -> None:
                         )
                     ).scalar_one_or_none()
 
-                    if free_row is None or free_row.valid_until < today:
+                    if free_row is None or free_row.valid_until <= today:
                         nueva_free = assign_number(db, c.id, "free")
                         db.commit()
                         asignados += 1
@@ -493,7 +487,7 @@ def _reasignar_numeros_vencidos() -> None:
                         )
                     ).scalar_one_or_none()
 
-                    if vip_row is None or vip_row.valid_until < today:
+                    if vip_row is None or vip_row.valid_until <= today:
                         nueva = assign_number(db, c.id, "vip")
                         db.commit()  # Persistir ANTES de notificar para evitar inconsistencias
                         asignados += 1
