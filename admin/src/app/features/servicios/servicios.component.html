@@ -384,6 +384,9 @@
       <button class="btn-primary" [disabled]="exportandoVipMasivo()" (click)="descargarReporteVipMasivo()">
         @if (exportandoVipMasivo()) { Descargando... } @else { Descargar beneficiarios, renovaciones y aciertos }
       </button>
+      <button class="btn-primary" [disabled]="terminandoVipGanadores()" (click)="terminarVipGanadoresMasivo()">
+        @if (terminandoVipGanadores()) { Procesando... } @else { Terminar VIP de masivos que ya ganaron }
+      </button>
     </div>
   </section>
 

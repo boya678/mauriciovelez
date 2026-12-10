@@ -241,6 +241,14 @@ export class ServiciosAdminService {
     return this.http.get(`${this.base}/vip-masivo/exportar`, { responseType: 'blob' });
   }
 
+  previewGanadoresVipMasivo() {
+    return this.http.get<{ total: number }>(`${this.base}/vip-masivo/ganadores/preview`);
+  }
+
+  terminarVipGanadoresMasivo() {
+    return this.http.post<{ total: number }>(`${this.base}/vip-masivo/ganadores/terminar-vip`, {});
+  }
+
   getRelampagoPersonalizado() {
     return this.http.get<RelampagoPersonalizadoConfig>(`${this.base}/relampago-personalizado`);
   }

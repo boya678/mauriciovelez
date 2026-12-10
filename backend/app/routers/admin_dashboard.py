@@ -57,6 +57,8 @@ class DashboardStats(BaseModel):
     # ── Suscripciones iniciadas en el mes ─────────────────────────────────
     suscripciones_iniciadas: int
     suscripciones_iniciadas_activas: int
+    suscripciones_normales_iniciadas: int
+    suscripciones_normales_activas: int
     # ── Nuevos clientes registrados en el mes ───────────────────────────
     nuevos_clientes: int
     # ── % resultados con últimos 3 dígitos todos diferentes ────────────────
@@ -185,6 +187,25 @@ def get_dashboard(
         )
         .count()
     )
+    suscripciones_normales_iniciadas = (
+        db.query(Suscripcion)
+        .filter(
+            Suscripcion.inicio >= first_dt,
+            Suscripcion.inicio <= last_dt,
+            Suscripcion.origen == "normal",
+        )
+        .count()
+    )
+    suscripciones_normales_activas = (
+        db.query(Suscripcion)
+        .filter(
+            Suscripcion.inicio >= first_dt,
+            Suscripcion.inicio <= last_dt,
+            Suscripcion.origen == "normal",
+            Suscripcion.activa == True,
+        )
+        .count()
+    )
 
     # ── Nuevos clientes registrados en el mes ───────────────────────────
     nuevos_clientes = (
@@ -278,6 +299,8 @@ def get_dashboard(
         pct_ganadores_free=pct_ganadores_free,
         suscripciones_iniciadas=suscripciones_iniciadas,
         suscripciones_iniciadas_activas=suscripciones_iniciadas_activas,
+        suscripciones_normales_iniciadas=suscripciones_normales_iniciadas,
+        suscripciones_normales_activas=suscripciones_normales_activas,
         nuevos_clientes=nuevos_clientes,
         pct_3digitos_diferentes=pct_3digitos_diferentes,
         total_resultados_mes=total_res,

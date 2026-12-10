@@ -1,6 +1,6 @@
 import io
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -8,7 +8,7 @@ import openpyxl
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.admin_security import require_admin
@@ -213,6 +213,73 @@ def procesar_lote(lote_id: int, db: Session = Depends(get_db), user=Depends(requ
     db.commit()
     iniciar_lote(lote.id)
     return _lote_out(db, lote)
+
+
+class GanadoresOut(BaseModel):
+    total: int
+
+
+def _clientes_masivos_ganadores_activos(db: Session) -> list:
+    """Clientes con VIP masivo activo que ya acertaron dentro de su suscripción masiva y sin suscripción normal activa."""
+    ahora = datetime.now(timezone.utc)
+    ganadores = set(db.execute(
+        select(VipMasivoRegistro.cliente_id)
+        .join(NumberHistoric, NumberHistoric.id_user == VipMasivoRegistro.cliente_id)
+        .join(NumeroAcierto, NumeroAcierto.historic_id == NumberHistoric.id)
+        .join(LoteriaResultado, LoteriaResultado.id == NumeroAcierto.resultado_id)
+        .where(
+            VipMasivoRegistro.cliente_id.is_not(None),
+            VipMasivoRegistro.suscripcion_inicio.is_not(None),
+            VipMasivoRegistro.suscripcion_fin.is_not(None),
+            LoteriaResultado.fecha >= func.date(func.timezone("America/Bogota", VipMasivoRegistro.suscripcion_inicio)),
+            LoteriaResultado.fecha <= func.date(func.timezone("America/Bogota", VipMasivoRegistro.suscripcion_fin)),
+        )
+        .distinct()
+    ).scalars().all())
+    if not ganadores:
+        return []
+    activas = db.execute(
+        select(Suscripcion.cliente_id, Suscripcion.origen)
+        .where(Suscripcion.cliente_id.in_(ganadores), Suscripcion.activa.is_(True), Suscripcion.fin >= ahora)
+    ).all()
+    con_masiva = {c for c, origen in activas if origen == "vip_masivo"}
+    con_normal = {c for c, origen in activas if origen != "vip_masivo"}
+    return list(con_masiva - con_normal)
+
+
+@router.get("/ganadores/preview", response_model=GanadoresOut)
+def ganadores_preview(db: Session = Depends(get_db), _user=Depends(require_admin)):
+    return GanadoresOut(total=len(_clientes_masivos_ganadores_activos(db)))
+
+
+@router.post("/ganadores/terminar-vip", response_model=GanadoresOut)
+def terminar_vip_ganadores(db: Session = Depends(get_db), user=Depends(require_admin)):
+    """Termina el VIP masivo de quienes ya ganaron, igual que un vencimiento normal (vip y cuenta inhabilitados)."""
+    ids = _clientes_masivos_ganadores_activos(db)
+    if not ids:
+        return GanadoresOut(total=0)
+    ahora = datetime.now(timezone.utc)
+    db.execute(
+        update(Suscripcion)
+        .where(
+            Suscripcion.cliente_id.in_(ids),
+            Suscripcion.origen == "vip_masivo",
+            Suscripcion.activa.is_(True),
+            Suscripcion.fin >= ahora,
+        )
+        .values(activa=False, fin=ahora)
+    )
+    db.execute(update(Cliente).where(Cliente.id.in_(ids)).values(vip=False, enabled=False))
+    db.add(AuditLog(
+        platform_user_id=user.id,
+        usuario=user.usuario,
+        action="UPDATE",
+        entity="servicios.vip_masivo",
+        entity_id="terminar_vip_ganadores",
+        detail={"total": len(ids)},
+    ))
+    db.commit()
+    return GanadoresOut(total=len(ids))
 
 
 def _fecha(valor):

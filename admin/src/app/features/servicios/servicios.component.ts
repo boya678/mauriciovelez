@@ -39,6 +39,7 @@ export class ServiciosComponent implements OnInit, OnDestroy {
   cargandoVipMasivo = signal(false);
   procesandoVipMasivo = signal(false);
   exportandoVipMasivo = signal(false);
+  terminandoVipGanadores = signal(false);
   loteVipMasivo = signal<VipMasivoLote | null>(null);
   private pollVipMasivo: ReturnType<typeof setInterval> | null = null;
   savingRelampago = signal(false);
@@ -282,6 +283,39 @@ export class ServiciosComponent implements OnInit, OnDestroy {
       error: (err) => {
         this.procesandoVipMasivo.set(false);
         this.error.set(err?.error?.detail || 'No fue posible iniciar el lote.');
+      },
+    });
+  }
+
+  terminarVipGanadoresMasivo() {
+    this.error.set('');
+    this.ok.set('');
+    this.terminandoVipGanadores.set(true);
+    this.svc.previewGanadoresVipMasivo().subscribe({
+      next: ({ total }) => {
+        if (total === 0) {
+          this.terminandoVipGanadores.set(false);
+          this.ok.set('No hay clientes de VIP masivo con VIP activo que ya hayan ganado.');
+          return;
+        }
+        if (!confirm(`Se terminará el VIP de ${total} cliente(s) de VIP masivo que ya ganaron. Quedarán sin VIP y con la cuenta inhabilitada. ¿Continuar?`)) {
+          this.terminandoVipGanadores.set(false);
+          return;
+        }
+        this.svc.terminarVipGanadoresMasivo().subscribe({
+          next: (res) => {
+            this.terminandoVipGanadores.set(false);
+            this.ok.set(`VIP terminado para ${res.total} cliente(s) de VIP masivo que ya ganaron.`);
+          },
+          error: () => {
+            this.terminandoVipGanadores.set(false);
+            this.error.set('No fue posible terminar el VIP de los ganadores.');
+          },
+        });
+      },
+      error: () => {
+        this.terminandoVipGanadores.set(false);
+        this.error.set('No fue posible consultar los ganadores de VIP masivo.');
       },
     });
   }

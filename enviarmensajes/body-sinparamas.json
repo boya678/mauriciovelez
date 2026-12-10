@@ -3,11 +3,22 @@
   "to": "573215332978",
   "type": "template",
   "template": {
-    "name": "26112026",
+    "name": "10122026_1",
     "language": {
       "code": "es_CO"
     },
     "components": [
+      {
+        "type": "header",
+        "parameters": [
+          {
+            "type": "video",
+            "video": {
+              "link": "https://res.cloudinary.com/dfpy0exz1/video/upload/v1796914267/teti1_cxepaq.mp4" 
+            }
+          }
+        ]
+      },
       {
         "type": "body",
         "parameters": []
@@ -15,3 +26,4 @@
     ]
   }
 }
+

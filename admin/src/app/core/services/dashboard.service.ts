@@ -36,6 +36,8 @@ export interface DashboardStats {
   pct_ganadores_free: number;
   suscripciones_iniciadas: number;
   suscripciones_iniciadas_activas: number;
+  suscripciones_normales_iniciadas: number;
+  suscripciones_normales_activas: number;
   nuevos_clientes: number;
   pct_3digitos_diferentes: number;
   total_resultados_mes: number;
